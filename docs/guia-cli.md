@@ -108,6 +108,10 @@ Las opciones de la línea de comandos se suman a la especificación y tienen pri
 
 Lo que la especificación no dice se copia de una **cotización base**: logo, firma, datos de contacto, cuenta bancaria, si cotizas como persona natural o como empresa (razón social, NIT y cargo de quien firma), términos, tiempo de entrega, diseño, colores y modo de IVA. La base se elige con `--base COTIZACION_00007.json` o con `"base"` en `~/.cotizador.json`. Sin base la cotización sale sin marca (el comando lo avisa).
 
+**Para importarla en la app con un perfil de marca** (por ejemplo una empresa distinta a la de la base), usa `"perfil": "Chiguiro Tec"` en la especificación (o `--perfil "Chiguiro Tec"`; `--sin-marca` o `"perfil": true` = el perfil activo). El JSON se guarda **sin marca** (sin logo, firma, contacto ni cuenta) y, si la especificación no pide `diseno`, `paleta` o `colores`, también sin diseño. Al importarlo, la app pone la marca y el diseño de ese perfil (si no existe uno con ese nombre, el activo). El PDF/PNG que genera el CLI se sigue dibujando con la marca de la base, como borrador; el definitivo sale de la app. `pdf`, `png`, `html`, `md` y `cuenta` aceptan JSON sin marca y usan la de la base.
+
+Si al importar ya hay en la app una cotización guardada con el mismo número, la app pregunta si importarla con el siguiente número libre o reemplazar la guardada.
+
 ### 3.4 Dónde se guarda y cómo se numera
 
 - `-o carpeta`: guarda `COTIZACION_<n>.json` en esa carpeta. El número es el siguiente al mayor que haya en la carpeta y sus subcarpetas (hasta 3 niveles), con 5 dígitos: `00008`.

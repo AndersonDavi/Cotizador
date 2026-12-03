@@ -6,6 +6,16 @@ export type Novedad = { version: string; fecha: string; tipo: 'nueva' | 'arreglo
 
 export const NOVEDADES: Novedad[] = [
   {
+    version: '1.13.0',
+    fecha: '03-12-2026',
+    tipo: 'nueva',
+    cambios: [
+      'Exportar JSON ahora pregunta si va con tu marca o solo con el contenido (cliente, ítems, valores y condiciones). Sin marca, al importarla toma el perfil de marca de quien la abre, sin tocar su logo, firma ni cuenta.',
+      'Importar una cotización con un número que ya tienes guardado ya no la reemplaza sin avisar: eliges si entra con el siguiente número libre o si reemplaza la guardada.',
+      'En el CLI, "perfil" (o --perfil) genera el JSON sin marca para que al importarlo tome ese perfil y su diseño.',
+    ],
+  },
+  {
     version: '1.12.1',
     fecha: '25-11-2026',
     tipo: 'arreglo',

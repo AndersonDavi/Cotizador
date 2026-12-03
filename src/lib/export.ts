@@ -354,8 +354,19 @@ export function exportMarkdown(c: Cotizacion): void {
 
 // ── JSON export / import ────────────────────────────────────────────────────
 
-export function exportJson(c: Cotizacion): void {
-  downloadText(JSON.stringify(c, null, 2), 'application/json', `COTIZACION_${c.numero}.json`);
+/**
+ * JSON de la cotización. Sin marca (`perfilNombre` dado) no lleva logo, firma, contacto ni cuenta
+ * (tampoco los cambios de emisor y banco de la cuenta de cobro): al importarlo toma el perfil de
+ * quien lo abre, el que se llame `perfilNombre` o si no el activo.
+ */
+export function exportJson(c: Cotizacion, sinMarca?: { perfilNombre?: string }): void {
+  let out: Partial<Cotizacion> = c;
+  if (sinMarca) {
+    const { branding, perfilId, ...resto } = c;
+    const cobro = resto.cobro ? { ...resto.cobro, emisor: undefined, banco: undefined } : undefined;
+    out = { ...resto, cobro, perfilNombre: sinMarca.perfilNombre };
+  }
+  downloadText(JSON.stringify(out, null, 2), 'application/json', `COTIZACION_${c.numero}.json`);
 }
 
 export function importJsonFromFile(file: File): Promise<Cotizacion> {
@@ -364,8 +375,8 @@ export function importJsonFromFile(file: File): Promise<Cotizacion> {
     reader.onload = () => {
       try {
         const raw = JSON.parse(String(reader.result)) as Cotizacion;
-        // Validación mínima de campos requeridos
-        if (!raw.numero || !Array.isArray(raw.items) || !raw.branding) {
+        // Validación mínima de campos requeridos (la marca es opcional: sin ella se usa el perfil)
+        if (!raw.numero || !Array.isArray(raw.items)) {
           reject(new Error('El archivo no es una cotización válida.'));
           return;
         }

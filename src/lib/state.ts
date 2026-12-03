@@ -182,6 +182,7 @@ export type Cotizacion = {
   vigenciaDias?: number;  // días de validez de la oferta (desde la fecha)
   actualizado?: string;   // último guardado (ISO): al combinar respaldos gana la más reciente
   perfilId?: string;      // perfil de marca con el que se hizo (la marca va copiada en branding)
+  perfilNombre?: string;  // solo en un JSON sin marca: perfil que debe tomar al importarlo (si no existe, el activo)
   aceptacionCliente?: boolean;
   opciones?: Opcion[];          // 2 o 3 escenarios; el total del documento es el de la recomendada
   costosTerceros?: CostoTercero[];

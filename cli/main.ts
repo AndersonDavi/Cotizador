@@ -29,7 +29,7 @@ import {
   ESTADOS, ESTADO_LABELS, estadoDe, formatCOP, totalReal, today,
   type Cotizacion, type Estado, type Cliente,
   totales, filasDesglose, valorItem, qtyLabel, validaHasta, valorCobro, gruposItems, errorHitos,
-  conOpciones, opcionRecomendada, totalesOpcion, valoresHitos,
+  conOpciones, opcionRecomendada, totalesOpcion, valoresHitos, defaultBranding,
 } from '../src/lib/state';
 import { construir, parseItemFlag, siguienteNumero, buscarIconos, listaIconos, listaDisenos, ESQUEMA_EJEMPLO, ESQUEMA_COMPLETO, SpecError, type Spec } from './nueva';
 
@@ -82,6 +82,8 @@ Opciones de "nueva" (o todo junto en --spec archivo.json, "-" = entrada estánda
   --iva ninguno|agregar|incluido  --tasa 19  --descuento 10% | 50000  --anticipo 50  --vigencia 15
   --tiempo "…"  --termino "…" (repetible)
   --base COTIZACION.json   Copia marca, términos y diseño (por defecto: "base" de la config)
+  --perfil "Nombre"        JSON sin marca: al importarlo en la app toma ese perfil y su diseño
+  --sin-marca              Igual, con el perfil activo de la app
   -o carpeta|archivo.json  Dónde guardar (por defecto la carpeta actual)
   --pdf --png              Genera también el PDF / PNG
   --json                   Con resumen, iconos o disenos: salida en JSON
@@ -107,8 +109,26 @@ function loadCotizacion(path: string | undefined): { c: Cotizacion; path: string
   let c: Cotizacion;
   try { c = JSON.parse(readFileSync(p, 'utf8').replace(/^﻿/, '')); }
   catch { fail(`${p} no es un JSON válido`); }
-  if (!c.numero || !Array.isArray(c.items) || !c.branding) fail(`${p} no es una cotización válida`);
+  if (!c.numero || !Array.isArray(c.items)) fail(`${p} no es una cotización válida`);
   return { c, path: p };
+}
+
+/**
+ * Un JSON sin marca (hecho con "perfil") se dibuja con la marca y el diseño de la base de la config;
+ * en la app toma el perfil al importarlo. Solo para renderizar: no se guarda.
+ */
+function conMarca(c: Cotizacion, cfg: Config): Cotizacion {
+  if (c.branding) return c;
+  const base = cfg.base && existsSync(resolve(cfg.base)) ? (JSON.parse(readFileSync(resolve(cfg.base), 'utf8').replace(/^﻿/, '')) as Cotizacion) : null;
+  const r: Cotizacion = { ...c, branding: structuredClone(base?.branding ?? defaultBranding()) };
+  if (!c.diseno && !c.colores && !c.plantilla && base) Object.assign(r, { diseno: base.diseno, colores: base.colores, plantilla: base.plantilla, coloresOverride: base.coloresOverride ?? {} });
+  console.log(`  (JSON sin marca${c.perfilNombre ? ` para el perfil «${c.perfilNombre}»` : ''}: se dibuja con la marca de la base; en la app toma el perfil al importarlo)`);
+  return r;
+}
+
+function loadParaRender(path: string | undefined, cfg: Config) {
+  const r = loadCotizacion(path);
+  return { ...r, c: conMarca(r.c, cfg) };
 }
 
 function saveCotizacion(path: string, c: Cotizacion) {
@@ -239,6 +259,8 @@ async function main() {
       termino: { type: 'string', multiple: true },
       spec: { type: 'string' },
       base: { type: 'string' },
+      perfil: { type: 'string' },
+      'sin-marca': { type: 'boolean' },
       alcance: { type: 'string' },
       titulo: { type: 'string' },
       numero: { type: 'string' },
@@ -273,35 +295,35 @@ async function main() {
 
   switch (cmd) {
     case 'pdf': {
-      const { c, path } = loadCotizacion(arg);
+      const { c, path } = loadParaRender(arg, cfg);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.pdf`);
       await htmlToPdf(renderCotizacionHtml(c, fontsAsDataUrls()), out, 1080);
       console.log(`PDF: ${out}`);
       break;
     }
     case 'png': {
-      const { c, path } = loadCotizacion(arg);
+      const { c, path } = loadParaRender(arg, cfg);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.png`);
       await htmlToPng(renderCotizacionHtml(c, fontsAsDataUrls()), out, 1080, Number(o.escala) || 2);
       console.log(`PNG: ${out}`);
       break;
     }
     case 'html': {
-      const { c, path } = loadCotizacion(arg);
+      const { c, path } = loadParaRender(arg, cfg);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.html`);
       writeFileSync(out, renderCotizacionHtml(c, fontsAsDataUrls()), 'utf8');
       console.log(`HTML: ${out}`);
       break;
     }
     case 'md': {
-      const { c, path } = loadCotizacion(arg);
+      const { c, path } = loadParaRender(arg, cfg);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.md`);
       writeFileSync(out, renderCotizacionMarkdown(c), 'utf8');
       console.log(`Markdown: ${out}`);
       break;
     }
     case 'cuenta': {
-      const { c, path } = loadCotizacion(arg);
+      const { c, path } = loadParaRender(arg, cfg);
       applyConfig(c, cfg);
       c.cobro = { ...c.cobro };
       const desde = normFecha(o.desde, '--desde'); if (desde) c.cobro.desde = desde;
@@ -420,6 +442,8 @@ async function main() {
       };
       for (const [k, v] of Object.entries(pick)) if (v != null) (spec as any)[k] = v;
       if (o.termino?.length) spec.terminos = o.termino;
+      if (o.perfil) spec.perfil = o.perfil;
+      else if (o['sin-marca']) spec.perfil = true;
 
       // Destino: carpeta (se numera sola) o archivo .json
       const target = resolve(o.out ?? '.');
@@ -435,12 +459,21 @@ async function main() {
       const file = isFile ? target : join(dir, `COTIZACION_${c.numero}.json`);
       if (existsSync(file)) fail(`ya existe ${file}. Usa --numero u otro -o.`);
       mkdirSync(dir, { recursive: true });
-      saveCotizacion(file, c);
+      // Con "perfil" el JSON va sin marca (ni diseño, si la especificación no lo pide): la app pone
+      // la del perfil al importarlo. El PDF/PNG de aquí se dibuja igual con la marca de la base.
+      const render = c;
+      if (spec.perfil) {
+        const { branding, perfilId, ...resto } = c;
+        const json: Partial<Cotizacion> = { ...resto, perfilNombre: typeof spec.perfil === 'string' ? spec.perfil.trim() || undefined : undefined };
+        if (!spec.diseno && !spec.paleta && !spec.colores) { delete json.diseno; delete json.colores; delete json.plantilla; delete json.coloresOverride; }
+        saveCotizacion(file, json as Cotizacion);
+      } else saveCotizacion(file, c);
       console.log(`Cotización ${c.numero}: ${file}`);
-      if (!base) console.log('  (sin base: la marca quedó vacía. Usa --base o "base" en la config)');
+      if (spec.perfil) console.log(`  Sin marca: al importarla en la app toma ${typeof spec.perfil === 'string' ? `el perfil «${spec.perfil}» (si no existe, el activo)` : 'el perfil activo'}${!spec.diseno && !spec.paleta && !spec.colores ? ' con su diseño' : ''}. El PDF/PNG de aquí usa la marca de la base.`);
+      else if (!base) console.log('  (sin base: la marca quedó vacía. Usa --base o "base" en la config)');
       imprimirResumen(c);
-      if (o.pdf) { const out = file.replace(/\.json$/i, '.pdf'); await htmlToPdf(renderCotizacionHtml(c, fontsAsDataUrls()), out, 1080); console.log(`PDF: ${out}`); }
-      if (o.png) { const out = file.replace(/\.json$/i, '.png'); await htmlToPng(renderCotizacionHtml(c, fontsAsDataUrls()), out, 1080, Number(o.escala) || 2); console.log(`PNG: ${out}`); }
+      if (o.pdf) { const out = file.replace(/\.json$/i, '.pdf'); await htmlToPdf(renderCotizacionHtml(render, fontsAsDataUrls()), out, 1080); console.log(`PDF: ${out}`); }
+      if (o.png) { const out = file.replace(/\.json$/i, '.png'); await htmlToPng(renderCotizacionHtml(render, fontsAsDataUrls()), out, 1080, Number(o.escala) || 2); console.log(`PNG: ${out}`); }
       break;
     }
     case 'resumen': {

@@ -2385,6 +2385,42 @@ function load(c: Cotizacion, msg?: string) {
   else if (msg) toast(msg);
 }
 
+/**
+ * Abre una cotización de un JSON. Sin marca toma un perfil (el de `perfilNombre` o el activo) con
+ * su diseño si el JSON no trae uno. Si ya hay una guardada con el mismo número, pregunta si se
+ * importa con el siguiente número libre o si la reemplaza (al guardar se escribiría encima).
+ */
+async function importar(c: Cotizacion) {
+  let msg = esCuenta(c) ? 'Cuenta de cobro importada' : 'Cotización importada';
+  if (!c.branding) {
+    const n = (s?: string) => (s ?? '').trim().toLowerCase();
+    const p = perfiles().find((x) => n(c.perfilNombre) && (n(x.nombre) === n(c.perfilNombre) || n(nombreMarca(x.branding)) === n(c.perfilNombre))) ?? perfilDe();
+    c.branding = p ? copiaMarca(p.branding) : structuredClone(state.branding);
+    c.perfilId = p?.id;
+    if (!c.diseno && !c.colores && !c.plantilla) aplicarEstilo(c, p);
+    if (p) msg += ` con tu perfil «${p.nombre}»`;
+  }
+  delete c.perfilNombre;
+  const sinFechaCot = (x: Cotizacion) => JSON.stringify({ ...x, actualizado: undefined });
+  const otra = loadSaved().find((x) => x.numero === c.numero);
+  if (otra && sinFechaCot(otra) !== sinFechaCot(c)) {
+    const cuenta = esCuenta(c);
+    const libre = cuenta ? nextNumeroCuenta() : nextNumero();
+    const nombre = (x: Cotizacion) => [x.cliente?.nombre?.trim() || 'Sin cliente', x.alcance?.trim()].filter(Boolean).join(' · ');
+    const r = await elegir({
+      titulo: `Ya tienes la ${cuenta ? 'cuenta de cobro' : 'cotización'} ${numeroVisible(otra)}`,
+      mensaje: `La guardada es ${nombre(otra)} (${formatCOP(totales(otra).total)}, ${otra.fecha}). La que importas es ${nombre(c)} (${formatCOP(totales(c).total)}).`,
+      opciones: [
+        { id: 'nueva', titulo: `Importarla como N.º ${numeroVisible({ ...c, numero: libre })}`, detalle: 'Quedan las dos; la guardada no se toca' },
+        { id: 'reemplazar', titulo: `Reemplazar la ${numeroVisible(otra)}`, detalle: 'Al guardar, la importada queda en su lugar' },
+      ],
+    });
+    if (!r) return;
+    if (r === 'nueva') { c.numero = libre; msg += ` como N.º ${numeroVisible(c)}`; }
+  }
+  load(c, msg);
+}
+
 // ── Perfiles de marca ────────────────────────────────────────────────────────
 // El perfil es la fuente de verdad (logo, firma, contacto, cuenta). Cada cotización guarda
 // qué perfil usa y una copia de la marca: así un documento ya enviado no cambia si después
@@ -2967,14 +3003,26 @@ export function initEditor() {
     catch (e) { console.error(e); toast('Error exportando PNG', 'err'); }
   });
   $('cuentaMenuBtn').addEventListener('click', cuenta);
-  $('exportJsonBtn').addEventListener('click', () => { exportJson(state); toast(`COTIZACION_${state.numero}.json descargado`); });
+  $('exportJsonBtn').addEventListener('click', async () => {
+    const p = perfilDe(state.perfilId);
+    const r = await elegir({
+      titulo: '¿Exportar con tu marca?',
+      opciones: [
+        { id: 'con', titulo: 'Con mi marca', detalle: 'Logo, firma, datos y cuenta bancaria: se abre igual en otro equipo y sirve de respaldo' },
+        { id: 'sin', titulo: 'Solo el contenido', detalle: `Cliente, ítems, valores y condiciones. Al importarla toma el perfil de marca de quien la abre${p ? ` (aquí, «${p.nombre}»)` : ''}` },
+      ],
+    });
+    if (!r) return;
+    exportJson(state, r === 'sin' ? { perfilNombre: marcaPropia ? undefined : p?.nombre } : undefined);
+    toast(`COTIZACION_${state.numero}.json descargado${r === 'sin' ? ' sin marca' : ''}`);
+  });
   $('exportMdBtn').addEventListener('click', () => { exportMarkdown(state); toast(`COTIZACION_${state.numero}.md descargado`); });
   $('importJsonBtn').addEventListener('click', () => $in('importJsonFile').click());
   $in('importJsonFile').addEventListener('change', async () => {
     const f = $in('importJsonFile').files?.[0];
     $in('importJsonFile').value = '';
     if (!f) return;
-    try { load(await importJsonFromFile(f), `Cotización importada`); }
+    try { await importar(await importJsonFromFile(f)); }
     catch (e: any) { toast(e?.message ?? 'Error al importar JSON', 'err'); }
   });
 
