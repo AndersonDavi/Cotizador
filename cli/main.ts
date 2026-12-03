@@ -40,7 +40,21 @@ type Config = {
   emisor?: { nombreLegal?: string; direccion?: string; banco?: string };
   clientes?: Record<string, Cliente>;
   base?: string;   // cotización de la que "nueva" copia marca, términos y diseño
+  // Varias marcas: "nueva" exige --marca <clave> (o "marca" en la especificación) si hay más de una.
+  // Con "perfil", el JSON sale sin marca para que la app ponga ese perfil al importarlo.
+  bases?: Record<string, string | { base: string; perfil?: string }>;
 };
+
+/** Ruta y perfil de la base de una marca de la config. */
+function baseDeMarca(cfg: Config, clave: string): { base: string; perfil?: string } {
+  const claves = Object.keys(cfg.bases ?? {});
+  const k = claves.find((x) => x.toLowerCase() === clave.trim().toLowerCase());
+  if (!k) fail(`no hay una marca "${clave}" en "bases" de ${CONFIG_PATH}. Marcas: ${claves.join(', ') || '(ninguna)'}`);
+  const v = cfg.bases![k];
+  return typeof v === 'string' ? { base: v } : v;
+}
+
+const leerBase = (p: string) => { try { return JSON.parse(readFileSync(resolve(p), 'utf8').replace(/^﻿/, '')) as Cotizacion; } catch { return null; } };
 
 const AYUDA = `Cotizador CLI
 
@@ -82,6 +96,7 @@ Opciones de "nueva" (o todo junto en --spec archivo.json, "-" = entrada estánda
   --iva ninguno|agregar|incluido  --tasa 19  --descuento 10% | 50000  --anticipo 50  --vigencia 15
   --tiempo "…"  --termino "…" (repetible)
   --base COTIZACION.json   Copia marca, términos y diseño (por defecto: "base" de la config)
+  --marca <clave>          De qué marca es (clave de "bases" en la config: personal, chiguiro…)
   --perfil "Nombre"        JSON sin marca: al importarlo en la app toma ese perfil y su diseño
   --sin-marca              Igual, con el perfil activo de la app
   -o carpeta|archivo.json  Dónde guardar (por defecto la carpeta actual)
@@ -117,18 +132,22 @@ function loadCotizacion(path: string | undefined): { c: Cotizacion; path: string
  * Un JSON sin marca (hecho con "perfil") se dibuja con la marca y el diseño de la base de la config;
  * en la app toma el perfil al importarlo. Solo para renderizar: no se guarda.
  */
-function conMarca(c: Cotizacion, cfg: Config): Cotizacion {
+function conMarca(c: Cotizacion, cfg: Config, marca?: string): Cotizacion {
   if (c.branding) return c;
-  const base = cfg.base && existsSync(resolve(cfg.base)) ? (JSON.parse(readFileSync(resolve(cfg.base), 'utf8').replace(/^﻿/, '')) as Cotizacion) : null;
+  // La base: la de --marca, la de la marca cuyo perfil es el del JSON, o la "base" de siempre
+  const n = (s?: string) => (s ?? '').trim().toLowerCase();
+  const porPerfil = Object.keys(cfg.bases ?? {}).find((k) => { const v = cfg.bases![k]; return typeof v !== 'string' && n(v.perfil) && n(v.perfil) === n(c.perfilNombre); });
+  const ruta = marca ? baseDeMarca(cfg, marca).base : porPerfil ? baseDeMarca(cfg, porPerfil).base : cfg.base;
+  const base = ruta ? leerBase(ruta) : null;
   const r: Cotizacion = { ...c, branding: structuredClone(base?.branding ?? defaultBranding()) };
   if (!c.diseno && !c.colores && !c.plantilla && base) Object.assign(r, { diseno: base.diseno, colores: base.colores, plantilla: base.plantilla, coloresOverride: base.coloresOverride ?? {} });
   console.log(`  (JSON sin marca${c.perfilNombre ? ` para el perfil «${c.perfilNombre}»` : ''}: se dibuja con la marca de la base; en la app toma el perfil al importarlo)`);
   return r;
 }
 
-function loadParaRender(path: string | undefined, cfg: Config) {
+function loadParaRender(path: string | undefined, cfg: Config, marca?: string) {
   const r = loadCotizacion(path);
-  return { ...r, c: conMarca(r.c, cfg) };
+  return { ...r, c: conMarca(r.c, cfg, marca) };
 }
 
 function saveCotizacion(path: string, c: Cotizacion) {
@@ -260,6 +279,7 @@ async function main() {
       spec: { type: 'string' },
       base: { type: 'string' },
       perfil: { type: 'string' },
+      marca: { type: 'string' },
       'sin-marca': { type: 'boolean' },
       alcance: { type: 'string' },
       titulo: { type: 'string' },
@@ -295,35 +315,35 @@ async function main() {
 
   switch (cmd) {
     case 'pdf': {
-      const { c, path } = loadParaRender(arg, cfg);
+      const { c, path } = loadParaRender(arg, cfg, o.marca);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.pdf`);
       await htmlToPdf(renderCotizacionHtml(c, fontsAsDataUrls()), out, 1080);
       console.log(`PDF: ${out}`);
       break;
     }
     case 'png': {
-      const { c, path } = loadParaRender(arg, cfg);
+      const { c, path } = loadParaRender(arg, cfg, o.marca);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.png`);
       await htmlToPng(renderCotizacionHtml(c, fontsAsDataUrls()), out, 1080, Number(o.escala) || 2);
       console.log(`PNG: ${out}`);
       break;
     }
     case 'html': {
-      const { c, path } = loadParaRender(arg, cfg);
+      const { c, path } = loadParaRender(arg, cfg, o.marca);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.html`);
       writeFileSync(out, renderCotizacionHtml(c, fontsAsDataUrls()), 'utf8');
       console.log(`HTML: ${out}`);
       break;
     }
     case 'md': {
-      const { c, path } = loadParaRender(arg, cfg);
+      const { c, path } = loadParaRender(arg, cfg, o.marca);
       const out = outPath(o.out, path, `COTIZACION_${c.numero}.md`);
       writeFileSync(out, renderCotizacionMarkdown(c), 'utf8');
       console.log(`Markdown: ${out}`);
       break;
     }
     case 'cuenta': {
-      const { c, path } = loadParaRender(arg, cfg);
+      const { c, path } = loadParaRender(arg, cfg, o.marca);
       applyConfig(c, cfg);
       c.cobro = { ...c.cobro };
       const desde = normFecha(o.desde, '--desde'); if (desde) c.cobro.desde = desde;
@@ -444,13 +464,27 @@ async function main() {
       if (o.termino?.length) spec.terminos = o.termino;
       if (o.perfil) spec.perfil = o.perfil;
       else if (o['sin-marca']) spec.perfil = true;
+      if (o.marca) spec.marca = o.marca;
 
       // Destino: carpeta (se numera sola) o archivo .json
       const target = resolve(o.out ?? '.');
       const isFile = /\.json$/i.test(target);
       const dir = isFile ? dirname(target) : target;
       const leer = (f: string) => { try { return JSON.parse(readFileSync(f, 'utf8').replace(/^﻿/, '')) as Cotizacion; } catch { return null; } };
-      const basePath = o.base ?? cfg.base;
+      // De qué marca es: --base, --marca / "marca", o la única base. Con varias marcas hay que decirlo.
+      let basePath = o.base;
+      if (!basePath && spec.marca) {
+        const m = baseDeMarca(cfg, spec.marca);
+        basePath = m.base;
+        if (spec.perfil == null && m.perfil) spec.perfil = m.perfil;
+      } else if (!basePath && Object.keys(cfg.bases ?? {}).length > 1) {
+        fail(`¿De qué marca es la cotización? Usa --marca ${Object.keys(cfg.bases!).join('|')} (o "marca" en la especificación).`);
+      } else if (!basePath && cfg.bases && Object.keys(cfg.bases).length === 1) {
+        const m = baseDeMarca(cfg, Object.keys(cfg.bases)[0]);
+        basePath = m.base;
+        if (spec.perfil == null && m.perfil) spec.perfil = m.perfil;
+      }
+      basePath ??= cfg.base;
       const base = basePath ? leer(resolve(basePath)) : null;
       if (basePath && !base) fail(`no pude leer la base ${basePath}`);
       let c: Cotizacion;

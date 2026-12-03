@@ -67,7 +67,8 @@ export type Spec = {
   trm?: number | string;      // pesos por dólar
   notaTerceros?: string;
   hitos?: SpecHito[];         // plan de pagos; los porcentajes suman 100 (o los valores, el total)
-  perfil?: string | true;     // JSON sin marca: al importarlo toma ese perfil de la app (true: el activo)
+  perfil?: string | boolean;  // JSON sin marca: al importarlo toma ese perfil de la app (true: el activo; false: con marca)
+  marca?: string;             // clave de "bases" en la config: de qué base sale la marca (personal, chiguiro…)
 };
 
 export class SpecError extends Error {}

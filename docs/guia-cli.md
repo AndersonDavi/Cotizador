@@ -106,7 +106,7 @@ Las opciones de la línea de comandos se suman a la especificación y tienen pri
 
 ### 3.3 De dónde salen la marca, los términos y el diseño
 
-Lo que la especificación no dice se copia de una **cotización base**: logo, firma, datos de contacto, cuenta bancaria, si cotizas como persona natural o como empresa (razón social, NIT y cargo de quien firma), términos, tiempo de entrega, diseño, colores y modo de IVA. La base se elige con `--base COTIZACION_00007.json` o con `"base"` en `~/.cotizador.json`. Sin base la cotización sale sin marca (el comando lo avisa).
+Lo que la especificación no dice se copia de una **cotización base**: logo, firma, datos de contacto, cuenta bancaria, si cotizas como persona natural o como empresa (razón social, NIT y cargo de quien firma), términos, tiempo de entrega, diseño, colores y modo de IVA. La base se elige con `--base COTIZACION_00007.json`, con `--marca <clave>` si la config tiene varias marcas en `"bases"` (sección 9), o con `"base"` en `~/.cotizador.json`. Sin base la cotización sale sin marca (el comando lo avisa).
 
 **Para importarla en la app con un perfil de marca** (por ejemplo una empresa distinta a la de la base), usa `"perfil": "Chiguiro Tec"` en la especificación (o `--perfil "Chiguiro Tec"`; `--sin-marca` o `"perfil": true` = el perfil activo). El JSON se guarda **sin marca** (sin logo, firma, contacto ni cuenta) y, si la especificación no pide `diseno`, `paleta` o `colores`, también sin diseño. Al importarlo, la app pone la marca y el diseño de ese perfil (si no existe uno con ese nombre, el activo). El PDF/PNG que genera el CLI se sigue dibujando con la marca de la base, como borrador; el definitivo sale de la app. `pdf`, `png`, `html`, `md` y `cuenta` aceptan JSON sin marca y usan la de la base.
 
@@ -317,10 +317,16 @@ Archivo personal, fuera del repositorio. Nunca lo subas ni copies su contenido a
 ```json
 {
   "base": "G:/Mi unidad/Proyectos/Cliente/Cotizaciones/COTIZACION_00007.json",
+  "bases": {
+    "personal": "G:/Mi unidad/Proyectos/Cliente/Cotizaciones/COTIZACION_00007.json",
+    "empresa": { "base": "C:/Cotizaciones/_bases/empresa.json", "perfil": "Mi Empresa" }
+  },
   "emisor": { "nombreLegal": "NOMBRE COMPLETO", "direccion": "Calle …", "banco": "Cuenta de Ahorros BANCO No. …" },
   "clientes": { "mi-cliente": { "nombre": "EMPRESA S.A.S.", "nit": "900.000.000-0", "cel": "300 000 0000" } }
 }
 ```
+
+**Varias marcas** (`bases`): si cotizas a tu nombre y como empresa, cada marca tiene su base. Con más de una, `nueva` exige decir cuál: `--marca empresa` o `"marca": "empresa"` en la especificación (si no, falla y pregunta). Si la marca tiene `perfil`, el JSON sale sin marca para que la app ponga ese perfil al importarlo (ver 3.3); `"perfil": false` en la especificación lo deja con la marca de la base. Una base es una cotización con la marca, el diseño, los términos y el tiempo de entrega de siempre, sin cliente ni ítems. `pdf`, `png`, `html`, `md` y `cuenta` aceptan `--marca` para dibujar un JSON sin marca; si no se da, usan la base cuyo `perfil` coincide con el del JSON, o `base`.
 
 Con clientes guardados, `--cliente mi-cliente` (o `"cliente": "mi-cliente"` en la especificación) completa nombre, NIT y celular.
 
